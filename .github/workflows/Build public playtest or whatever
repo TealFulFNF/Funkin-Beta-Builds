@@ -1,0 +1,69 @@
+
+name: Build FNF Public Playtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: "Commit SHA (leave blank for latest)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout FNF Public Playtest
+        uses: actions/checkout@v4
+        with:
+          repository: FunkinCrew/Funkin
+          ref: ${{ inputs.commit || 'preview/public-playtest' }}
+          submodules: recursive
+          fetch-depth: 0
+
+      - name: Record source commit
+        id: source
+        run: |
+          echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          git log -1 --oneline
+
+      - name: Setup Haxe and dependencies
+        uses: ./.github/actions/setup-haxe
+        with:
+          haxe: '4.3.7'
+          targets: linux
+          hxcpp-cache: 'true'
+          gh-token: ${{ github.token }}
+
+      - name: Setup Lime
+        run: |
+          haxelib run lime setup
+          haxelib run lime rebuild hxcpp
+
+      - name: Rebuild Lime native libraries
+        run: |
+          haxelib run lime rebuild cpp -64
+
+      - name: Prepare environment
+        run: touch .env
+
+      - name: Compile FNF
+        run: |
+          haxelib run lime build linux \
+            -v -release -DGITHUB_BUILD
+        timeout-minutes: 90
+
+      - name: Upload compiled game
+        uses: actions/upload-artifact@v4
+        with:
+          name: FNF-Linux-${{ steps.source.outputs.sha }}
+          path: export/release/linux/bin/
+          if-no-files-found: error
+          retention-days: 14
